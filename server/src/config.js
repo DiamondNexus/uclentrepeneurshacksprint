@@ -1,3 +1,10 @@
+// Load the repo-root .env if present (Node >= 20.12). Done here rather than with
+// --env-file-if-exists, because `node --watch` crashes when that file is missing.
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
+const envFile = fileURLToPath(new URL('../../.env', import.meta.url));
+if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+
 // Central runtime configuration, read from environment variables (see .env.example).
 const bool = (v) => ['1', 'true', 'yes', 'on'].includes(String(v ?? '').toLowerCase());
 
@@ -5,7 +12,7 @@ export const config = {
   port: Number(process.env.PORT) || 8787,
   // Demo mode swaps every external provider for deterministic synthetic data,
   // so the whole pipeline runs offline (useful for UI work and tests).
-  demo: bool(process.env.WAYFINDER_DEMO),
+  demo: bool(process.env.WAYFINDER_DEMO) || process.argv.includes('--demo'),
   userAgent: process.env.WAYFINDER_USER_AGENT || 'Wayfinder/0.1 (hackathon prototype)',
   anthropicModel: process.env.ANTHROPIC_MODEL || 'claude-opus-5-5',
   // The Anthropic SDK also resolves ANTHROPIC_AUTH_TOKEN / `ant auth login` profiles,

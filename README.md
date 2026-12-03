@@ -70,25 +70,28 @@ User request ──► LLM (preference extraction) ──► Data retrieval ─�
 
 ## Getting Started
 
-Requires Node.js 20.6+ (22+ recommended).
+Requires Node.js 20.12+ (22+ recommended). The frontend's dependencies are installed with
+[bun](https://bun.sh) via `npx`; there's nothing extra to install (npm can't install the Lovable project because of an npm bug with its `overrides`).
 
 ```bash
-npm install
+npm install            # backend + Lovable frontend (lovable-frontend/)
 cp .env.example .env   # optional: add ANTHROPIC_API_KEY
-npm run dev            # backend on http://localhost:8787, frontend on http://localhost:5173
+npm run dev            # live data:  backend http://localhost:8787 + frontend http://localhost:5173
+npm run dev:demo       # demo data:  same, but synthetic data, no network or keys needed
 ```
 
-Open http://localhost:5173. Demo fallback (no network or keys needed): `npm run dev:demo`.
-Backend only: `npm start` (live) or `WAYFINDER_DEMO=1 npm start` (demo). The API contract is in [API.md](API.md).
+Open http://localhost:5173. The badge at the top right shows **Live data**, **Demo mode** or **Backend offline**.
 
-Frontend hosted elsewhere (e.g. Lovable): build it with `VITE_API_BASE_URL=https://<backend>` and start the backend with `NODE_ENV=production CORS_ORIGINS=https://<frontend-origin>`.
+The Lovable app in `lovable-frontend/` is the primary UI. The original React client in `client/` still works as a fallback (`npm run dev:classic`, or `npm run build && npm start` to serve it from the backend on :8787).
 
 Other scripts:
 
 | Command | What it does |
 | --- | --- |
 | `npm run dev:demo` | Run with synthetic data only. No external API calls, works offline. |
-| `npm test` | Server unit and end-to-end (demo-mode) tests |
+| `npm run dev:watch` | Like `dev`, but restarts the backend when its code changes |
+| `npm run dev:classic` | Backend + the original `client/` UI |
+| `npm test` | Backend unit and end-to-end (demo-mode) tests, plus the frontend tests |
 | `npm run check:live` | Calls every external API (and Claude, if a key is set) through the real provider code and reports what works |
 | `npm run build && npm start` | Production build; the API also serves the web app on :8787 |
 

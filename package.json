@@ -8,12 +8,15 @@
     "client"
   ],
   "scripts": {
-    "dev": "concurrently -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
-    "dev:demo": "concurrently -n server,client -c blue,magenta \"npm run dev:demo -w server\" \"npm run dev -w client\"",
+    "postinstall": "cd lovable-frontend && npx --yes bun@1 install --frozen-lockfile",
+    "dev": "concurrently -n server,frontend -c blue,magenta \"npm start -w server\" \"cd lovable-frontend && npx --yes bun@1 run dev --host 127.0.0.1 --port 5173\"",
+    "dev:demo": "concurrently -n server,frontend -c blue,magenta \"npm run start:demo -w server\" \"cd lovable-frontend && npx --yes bun@1 run dev --host 127.0.0.1 --port 5173\"",
+    "dev:classic": "concurrently -n server,client -c blue,magenta \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
     "start": "npm run start -w server",
-    "test": "npm test -w server",
-    "check:live": "npm run check:live -w server"
+    "test": "npm test -w server && cd lovable-frontend && npx --yes bun@1 run test",
+    "check:live": "npm run check:live -w server",
+    "dev:watch": "concurrently -n server,frontend -c blue,magenta \"npm run dev -w server\" \"cd lovable-frontend && npx --yes bun@1 run dev --host 127.0.0.1 --port 5173\""
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

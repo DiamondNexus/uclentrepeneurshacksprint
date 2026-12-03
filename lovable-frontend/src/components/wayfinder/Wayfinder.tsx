@@ -122,7 +122,7 @@ export function Wayfinder() {
           </div>
           <aside className="flex min-w-0 flex-col gap-4">
             {plan && <ContextPanel plan={plan} />}
-            {draft && <PreferencePanel draft={draft} setDraft={setDraft} onApply={rerank} onReset={() => plan && setDraft(plan.preferences)} busy={run.isPending} weights={plan?.preferences.weights} />}
+            {draft && <PreferencePanel draft={draft} setDraft={setDraft} onApply={rerank} onReset={() => plan && setDraft(plan.preferences)} busy={run.isPending} scored={plan ? new Set(plan.routes.flatMap((r) => Object.keys(r.scores) as Dimension[])) : undefined} />}
             {plan && <DataPanel plan={plan} />}
           </aside>
         </main>
@@ -312,7 +312,9 @@ function ContextPanel({ plan }: { plan: PlanResponse }) {
   );
 }
 
-function PreferencePanel({ draft, setDraft, onApply, onReset, busy, weights }: { draft: Preferences; setDraft: (p: Preferences) => void; onApply: () => void; onReset: () => void; busy: boolean; weights?: Partial<Record<Dimension, number>> | undefined }) {
+// `scored`: dimensions the backend actually scored for the planned mode. A priority of 0 is
+// the user's choice, not "n/a", so applicability comes from the scores, not the weights.
+function PreferencePanel({ draft, setDraft, onApply, onReset, busy, scored }: { draft: Preferences; setDraft: (p: Preferences) => void; onApply: () => void; onReset: () => void; busy: boolean; scored?: Set<Dimension> | undefined }) {
   const set = (patch: Partial<Preferences>) => setDraft({ ...draft, ...patch });
   return (
     <section className="rounded-2xl border border-border bg-card p-4">
@@ -336,7 +338,7 @@ function PreferencePanel({ draft, setDraft, onApply, onReset, busy, weights }: {
         {(Object.keys(draft.priorities) as Dimension[]).map((d) => (
           <div key={d}>
             <div className="mb-1 flex justify-between text-xs"><span>{DIMENSION_LABELS[d] ?? d}</span>
-              <span className="font-mono text-muted-foreground">{draft.priorities[d]}/5{weights?.[d] === 0 ? " · n/a for mode" : ""}</span></div>
+              <span className="font-mono text-muted-foreground">{draft.priorities[d]}/5{scored && !scored.has(d) ? " · n/a for mode" : ""}</span></div>
             <Slider min={0} max={5} step={1} value={[draft.priorities[d] ?? 0]} onValueChange={([v]) => set({ priorities: { ...draft.priorities, [d]: v ?? 0 } })} aria-label={DIMENSION_LABELS[d]} />
           </div>
         ))}
