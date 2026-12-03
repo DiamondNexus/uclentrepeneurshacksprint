@@ -16,7 +16,8 @@
     "start": "npm run start -w server",
     "test": "npm test -w server && cd lovable-frontend && npx --yes bun@1 run test",
     "check:live": "npm run check:live -w server",
-    "dev:watch": "concurrently -n server,frontend -c blue,magenta \"npm run dev -w server\" \"cd lovable-frontend && npx --yes bun@1 run dev --host 127.0.0.1 --port 5173\""
+    "dev:watch": "concurrently -n server,frontend -c blue,magenta \"npm run dev -w server\" \"cd lovable-frontend && npx --yes bun@1 run dev --host 127.0.0.1 --port 5173\"",
+    "build:standalone": "node standalone/build.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.5"

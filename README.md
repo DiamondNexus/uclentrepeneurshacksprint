@@ -82,6 +82,8 @@ npm run dev:demo       # demo data:  same, but synthetic data, no network or key
 
 Open http://localhost:5173. The badge at the top right shows **Live data**, **Demo mode** or **Backend offline**.
 
+**No install at all:** open [`standalone/wayfinder-demo.html`](standalone/wayfinder-demo.html) in a browser. It's one self-contained file with the Lovable UI and the backend's demo pipeline running in the page. It works offline on synthetic demo data; map tiles need internet. Rebuild it with `npm run build:standalone`.
+
 The Lovable app in `lovable-frontend/` is the primary UI. The original React client in `client/` still works as a fallback (`npm run dev:classic`, or `npm run build && npm start` to serve it from the backend on :8787).
 
 Other scripts:
