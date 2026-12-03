@@ -68,6 +68,59 @@ User request ──► LLM (preference extraction) ──► Data retrieval ─�
 
 > Technology choices and integrations are subject to change during development.
 
+## Getting Started
+
+Requires Node.js 20.6+.
+
+```bash
+npm install
+cp .env.example .env   # add ANTHROPIC_API_KEY (optional)
+npm run dev            # API on :8787, web app on http://localhost:5173
+```
+
+Other scripts:
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev:demo` | Run with synthetic data only. No external API calls, works offline. |
+| `npm test` | Server unit and end-to-end (demo-mode) tests |
+| `npm run build && npm start` | Production build; the API also serves the web app on :8787 |
+
+Without `ANTHROPIC_API_KEY`, steps 2 and 6 use a keyword parser and a template summary instead of Claude, so the app still works end to end.
+
+## Architecture
+
+```
+client/                 React + Vite + Tailwind + Leaflet
+  src/App.jsx           layout, state, map overlays
+  src/components/       search, preferences (sliders), recommendation, route cards, pipeline trace, map
+server/
+  src/pipeline.js       orchestrates the 6 steps and returns a full trace
+  src/providers/        geocode (Nominatim + offline gazetteer), routing (OSRM / openrouteservice),
+                        tfl (Journey Planner + line status), police (street crime), osm (Overpass), weather (Open-Meteo),
+                        mock (deterministic demo data)
+  src/evaluate/         metrics.js: measures each route; score.js: weights metrics by your priorities
+  src/ai/               claude.js (structured outputs), fallback.js (rule-based), schemas.js
+```
+
+**API:** `POST /api/plan` with `{ "query": "walk from UCL to Angel at night", "userLocation"?: {lat,lng}, "preferences"?: {...} }`.
+Passing `preferences` skips extraction, which is how the "Adjust" sliders re-rank routes.
+
+### How routes are evaluated
+
+Each route is sampled every 20 m and matched to OpenStreetMap ways (within 20 m):
+
+| Metric | Source | Used for |
+| --- | --- | --- |
+| Personal-safety crimes within 50 m, per km (violence, robbery, theft from the person, public order, weapons, ASB) | Police.uk, latest month | Safety score (relative to the best alternative, blended with an absolute scale) |
+| % of route on `lit=yes` / `lit=no` / unknown streets | OSM `lit` tag | Lighting score |
+| Shops and venues within 50 m, % on active streets vs footpaths and alleys | OSM | Busy-streets score |
+| % on cycle lanes and tracks, % on main roads without them | OSM `cycleway*`, `highway` | Cycle-infrastructure and quiet-roads scores |
+| Number of `highway=steps` | OSM | Step-free score and constraint |
+| Disrupted lines used, changes, walking time | TfL | Reliability and simplicity scores |
+
+The overall score is a weighted average, using the priorities taken from the request (0–5). It is adjusted for conditions: after dark, lighting and safety get extra weight.
+
 ## Project Status
 
 🚧 **Early-stage development / MVP.**
