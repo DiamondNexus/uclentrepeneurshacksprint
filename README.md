@@ -70,13 +70,16 @@ User request ──► LLM (preference extraction) ──► Data retrieval ─�
 
 ## Getting Started
 
-Requires Node.js 20.6+.
+Requires Node.js 20.6+ (22+ recommended).
 
 ```bash
 npm install
-cp .env.example .env   # add ANTHROPIC_API_KEY (optional)
-npm run dev            # API on :8787, web app on http://localhost:5173
+cp .env.example .env   # optional: add ANTHROPIC_API_KEY
+npm run dev            # backend on http://localhost:8787, frontend on http://localhost:5173
 ```
+
+Open http://localhost:5173. Demo fallback (no network or keys needed): `npm run dev:demo`.
+Backend only: `npm start` (live) or `WAYFINDER_DEMO=1 npm start` (demo). The API contract is in [API.md](API.md).
 
 Other scripts:
 
@@ -84,9 +87,21 @@ Other scripts:
 | --- | --- |
 | `npm run dev:demo` | Run with synthetic data only. No external API calls, works offline. |
 | `npm test` | Server unit and end-to-end (demo-mode) tests |
+| `npm run check:live` | Calls every external API (and Claude, if a key is set) through the real provider code and reports what works |
 | `npm run build && npm start` | Production build; the API also serves the web app on :8787 |
 
 Without `ANTHROPIC_API_KEY`, steps 2 and 6 use a keyword parser and a template summary instead of Claude, so the app still works end to end.
+
+Behind a proxy, set `NODE_USE_ENV_PROXY=1`: Node's built-in `fetch` ignores `HTTPS_PROXY` otherwise.
+
+### Missing data
+
+When a source fails or its coverage is too thin, the affected scores are **`null` ("no data")**, not 0 and not 100. They are left out of the overall score, flagged on the route, and listed as caveats in the explanation. For example:
+- crime data missing for any part of a route → no safety score for that route
+- lighting known for less than half of a route → no lighting score; unknown stretches never count as lit
+- TfL line status unavailable → no reliability score, unless a disruption is already known
+
+Darkness is worked out from the sun's position, so it doesn't depend on the weather API.
 
 ## Architecture
 

@@ -72,14 +72,16 @@ export function extractPreferencesFallback(query) {
 const mins = (s) => `${Math.round(s / 60)} min`;
 const pct = (f) => `${Math.round(f * 100)}%`;
 
-export function explainFallback({ preferences, routes }) {
+export function explainFallback({ preferences, routes, context = {} }) {
   const sorted = [...routes].sort((a, b) => a.rank - b.rank);
   const best = sorted[0];
   const fastest = [...routes].sort((a, b) => a.metrics.duration - b.metrics.duration)[0];
+  const unscored = new Set((context.unscoredPriorities ?? []).map((u) => u.dimension));
   const topDims = Object.entries(preferences.weights ?? {})
-    .filter(([, w]) => w >= 4)
+    .filter(([k, w]) => w >= 4 && !unscored.has(k))
     .map(([k]) => DIMENSIONS[k]?.label.toLowerCase())
     .filter(Boolean);
+  const crimeComparable = routes.filter((x) => x.metrics.crime.available && x.metrics.crime.complete);
 
   const usedLabels = new Set();
   const describe = (r) => {
@@ -89,42 +91,54 @@ export function explainFallback({ preferences, routes }) {
     if (r.id === fastest.id) pros.push(`Fastest option at ${mins(m.duration)}`);
     else cons.push(`${mins(m.duration - fastest.metrics.duration)} slower than the fastest`);
     if (preferences.mode !== 'driving') {
-      const bestCrime = Math.min(...routes.map((x) => x.metrics.crime.personalSafetyPerKm));
-      if (m.crime.personalSafetyPerKm === bestCrime) pros.push(`Fewest recorded personal-safety incidents nearby (${m.crime.personalSafety})`);
+      if (!m.crime.available) cons.push(`No crime data (${m.crime.reason.toLowerCase()})`);
+      else if (!m.crime.complete) cons.push(`Crime data missing for part of this route (at least ${m.crime.personalSafety} personal-safety incidents recorded)`);
+      else if (crimeComparable.length > 1 && m.crime.personalSafetyPerKm === Math.min(...crimeComparable.map((x) => x.metrics.crime.personalSafetyPerKm)))
+        pros.push(`Fewest recorded personal-safety incidents nearby (${m.crime.personalSafety})`);
       else cons.push(`${m.crime.personalSafety} personal-safety incidents recorded within 50 m last month`);
-      if (m.lighting.litFraction >= 0.7) pros.push(`${pct(m.lighting.litFraction)} of streets mapped as lit`);
-      if (m.lighting.unlitFraction >= 0.15) cons.push(`${pct(m.lighting.unlitFraction)} on streets mapped as unlit`);
-      if (m.streets.isolatedPathFraction >= 0.25) cons.push(`${pct(m.streets.isolatedPathFraction)} on footpaths or alleys`);
-      if (m.amenities.perKm >= 15) pros.push(`Lively: ${m.amenities.count} shops and venues along the way`);
+      if (m.lighting.available) {
+        if (r.scores.lighting === null) cons.push(`Lighting unknown for ${pct(m.lighting.unknownFraction)} of the route`);
+        else if (m.lighting.litFraction >= 0.7) pros.push(`${pct(m.lighting.litFraction)} of the route on streets mapped as lit`);
+        if (m.lighting.unlitFraction >= 0.15) cons.push(`${pct(m.lighting.unlitFraction)} on streets mapped as unlit`);
+      } else cons.push('No street-lighting data');
+      if (m.streets.available && m.streets.isolatedPathFraction >= 0.25) cons.push(`${pct(m.streets.isolatedPathFraction)} on footpaths or alleys`);
+      if (m.amenities.available && m.amenities.perKm >= 15) pros.push(`Lively: ${m.amenities.count} shops and venues along the way`);
     }
-    if (preferences.mode === 'cycling') {
+    if (preferences.mode === 'cycling' && m.streets.available) {
       if (m.streets.cycleInfraFraction >= 0.3) pros.push(`${pct(m.streets.cycleInfraFraction)} on cycle lanes or tracks`);
       if (m.streets.busyRoadNoCycleInfraFraction >= 0.2) cons.push(`${pct(m.streets.busyRoadNoCycleInfraFraction)} on main roads without cycle lanes`);
     }
-    if (m.streets.steps > 0 && preferences.constraints?.stepFree) cons.push(`Includes ${m.streets.steps} set(s) of steps`);
+    if (preferences.constraints?.stepFree && (r.scores.accessibility ?? 100) < 100) cons.push('Includes steps or stairs');
     if (m.transit) {
-      if (m.transit.disruptedLines.length) cons.push(`Uses disrupted line(s): ${m.transit.disruptedLines.map((d) => `${d.name} (${d.severity})`).join(', ')}`);
-      else pros.push('No current disruptions on the lines used');
-      pros.push(`${m.transit.changes} change(s), ${m.transit.walkingMinutes} min walking`);
+      const t = m.transit;
+      if (t.disruptedLines.length || t.legDisruptions.length)
+        cons.push(`Disruption: ${[...t.disruptedLines.map((d) => `${d.name} (${d.severity})`), ...t.legDisruptions.map((d) => d.line)].join(', ')}`);
+      else if (t.statusAvailable) pros.push('No current disruptions reported on the lines used');
+      else cons.push('Line status unavailable, so disruptions could not be checked');
+      pros.push(`${t.changes} change(s), ${t.walkingMinutes} min walking`);
     }
-    const via = m.streets.mainStreets.find((n) => !usedLabels.has(`Via ${n}`));
-    const label = r.id === fastest.id && r.id !== best.id ? 'Quickest' : via ? `Via ${via}` : `Route ${r.id.slice(1)}`;
+    const via = m.streets.available ? m.streets.mainStreets.find((n) => !usedLabels.has(`Via ${n}`)) : null;
+    const transitVia = m.transit?.lines.length ? r.legs.filter((l) => l.line).map((l) => l.line).join(' + ') : null;
+    let label = r.id === fastest.id && r.id !== best.id ? 'Quickest' : transitVia ? transitVia : via ? `Via ${via}` : `Route ${r.id.slice(1)}`;
+    if (usedLabels.has(label)) label = `${label} (${r.id.slice(1)})`;
     usedLabels.add(label);
-    return {
-      id: r.id,
-      label,
-      verdict: `Scores ${r.overall}/100 against your priorities.`,
-      pros,
-      cons,
-    };
+    return { id: r.id, label, verdict: `Scores ${r.overall}/100 against the priorities that could be measured.`, pros, cons };
   };
+
+  const caveats = ['Generated by the rule-based fallback (Claude was not used).'];
+  for (const u of context.unscoredPriorities ?? []) caveats.push(`${u.label} could not be compared: ${u.reason.toLowerCase()}.`);
+  for (const d of context.dataSources ?? []) if (!/: ok$/.test(d)) caveats.push(d);
+
+  const lightingText = best.metrics.lighting.available && best.scores.lighting !== null && best.scores.lighting !== undefined ? `, with ${pct(best.metrics.lighting.litFraction)} of the route on streets mapped as lit` : '';
+  const crimeText = best.metrics.crime.available && best.metrics.crime.complete ? ` and ${best.metrics.crime.personalSafety} personal-safety incidents recorded within 50 m last month` : '';
+  const unscoredText = unscored.size ? ` Not enough data to compare ${[...context.unscoredPriorities].map((u) => u.label.toLowerCase()).join(', ')}.` : '';
 
   return {
     recommendedRouteId: best.id,
     headline: best.id === fastest.id ? 'The quickest route also fits your priorities best' : `Take a ${mins(best.metrics.duration - fastest.metrics.duration)} longer route that better fits your priorities`,
-    summary: `Route ${best.id.slice(1)} scores highest (${best.overall}/100)${topDims.length ? ` once ${topDims.join(', ')} are weighted most` : ''}. It takes ${mins(best.metrics.duration)}${preferences.mode !== 'driving' ? `, with ${pct(best.metrics.lighting.litFraction)} of streets mapped as lit and ${best.metrics.crime.personalSafety} personal-safety incidents recorded within 50 m last month` : ''}.`,
+    summary: `Route ${best.id.slice(1)} scores highest (${best.overall}/100)${topDims.length ? ` once ${topDims.join(', ')} are weighted most` : ''}. It takes ${mins(best.metrics.duration)}${preferences.mode !== 'driving' ? lightingText + crimeText : ''}.${unscoredText}`,
     routes: routes.map(describe),
-    tradeoffs: best.id === fastest.id ? 'No real trade-off: the fastest route also scores best on what you care about.' : `You trade ${mins(best.metrics.duration - fastest.metrics.duration)} of extra travel time for a better match on ${topDims.join(', ') || 'your priorities'}.`,
-    caveats: ['Generated by the rule-based fallback (no AI key configured).'],
+    tradeoffs: best.id === fastest.id ? 'No real trade-off: the fastest route also scores best on what could be measured.' : `You trade ${mins(best.metrics.duration - fastest.metrics.duration)} of extra travel time for a better match on ${topDims.join(', ') || 'your priorities'}.`,
+    caveats,
   };
 }

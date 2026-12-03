@@ -8,7 +8,8 @@
     "dev": "node --watch --env-file-if-exists=../.env src/index.js",
     "dev:demo": "WAYFINDER_DEMO=1 node --watch --env-file-if-exists=../.env src/index.js",
     "start": "node --env-file-if-exists=../.env src/index.js",
-    "test": "node --test \"test/**/*.test.js\""
+    "test": "node --test \"test/**/*.test.js\"",
+    "check:live": "node --env-file-if-exists=../.env scripts/check-live.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",

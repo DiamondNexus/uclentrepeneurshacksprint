@@ -23,9 +23,9 @@ export default function PipelineTrace({ result }) {
       <ul className="mt-1.5 space-y-1">
         {dataSources.map((d) => (
           <li key={d.name} className="flex gap-2">
-            <span className={d.status === 'ok' ? 'text-emerald-500' : 'text-amber-500'}>●</span>
+            <span className={d.status === 'ok' ? 'text-emerald-500' : d.status === 'partial' ? 'text-amber-500' : 'text-rose-500'}>●</span>
             <span className="text-slate-700">{d.name}</span>
-            <span className="truncate text-slate-400">{d.detail}</span>
+            <span className="min-w-0 break-words text-slate-400">{d.detail}</span>
           </li>
         ))}
       </ul>

@@ -26,8 +26,8 @@ export default function RouteMap({ result, selectedId, onSelect, showCrimes, sho
   return (
     <MapContainer center={LONDON} zoom={13} zoomControl={false} className="h-full w-full" preferCanvas>
       <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
+        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       />
       <FitBounds result={result} />
 
@@ -47,7 +47,7 @@ export default function RouteMap({ result, selectedId, onSelect, showCrimes, sho
       })}
 
       {showUnlit &&
-        selected?.metrics.lighting.unlitPoints.map(([lng, lat], i) => (
+        selected?.metrics.lighting.unlitPoints?.map(([lng, lat], i) => (
           <CircleMarker key={`u${i}`} center={[lat, lng]} radius={3} pathOptions={{ color: '#0f172a', fillColor: '#0f172a', fillOpacity: 0.9, weight: 0 }} />
         ))}
 

@@ -4,6 +4,8 @@ import { EXPLANATION_SCHEMA, PREFERENCES_SCHEMA } from './schemas.js';
 
 let client;
 const getClient = () => (client ??= new Anthropic());
+/** Tests only: inject a client (e.g. one with a stubbed fetch). */
+export const setClientForTesting = (c) => (client = c);
 
 const EXTRACT_SYSTEM = `You are the preference-extraction step of Wayfinder, a London navigation app that ranks routes by more than travel time: street crime, lighting, busy streets, cycle infrastructure, step-free access and public transport disruptions.
 
@@ -20,6 +22,8 @@ Write a short, honest, practical recommendation.
 - Recommend the route with the best overall score unless the user's stated priorities clearly favour another; if you choose differently, say why.
 - Crime figures are recorded incidents for one recent month near the route. They describe the area historically and don't predict any one person's risk. Don't sensationalise, and don't call a route "safe" or "dangerous" outright.
 - Lighting and street data come from OpenStreetMap and may be incomplete; mention this if coverage is low or lighting is mostly "unknown".
+- A score of null (listed in noScore with a reason) means the evidence was unavailable or too thin, not that the route is good or bad on that dimension. Never describe a route as safe, well-lit or undisrupted because data is missing. If one of the user's priorities could not be scored (context.unscoredPriorities), say so plainly in the summary and add it to caveats.
+- Any data source in context.dataSources that is not "ok" must be mentioned in caveats.
 - Plain British English, friendly and concise. No markdown.`;
 
 async function structured({ system, user, schema, effort, maxTokens = 16000 }) {

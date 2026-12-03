@@ -5,7 +5,7 @@ import { mockCrimes } from './mock.js';
 
 const BASE = 'https://data.police.uk/api';
 const TILE_DEG_LAT = 0.009; // ~1 km
-const MAX_TILES = 24;
+const MAX_TILES = 60;
 
 // Categories most relevant to personal safety while travelling.
 export const PERSONAL_SAFETY_CATEGORIES = new Set([
@@ -30,13 +30,16 @@ export async function latestCrimeMonth() {
 
 /**
  * Street-level crimes near any of the given routes for the latest published month.
- * The area is split into ~1 km tiles and only tiles the routes pass through are fetched,
- * which keeps each request under the API's 10,000-crime cap.
- * Returns { month, crimes:[{ id, category, lng, lat, street }] }.
+ * The area is split into ~1 km tiles and only tiles the routes pass through are fetched.
+ * A tile that fails (or holds more than the API's 10,000-crime cap) is split once and
+ * retried; anything still missing is returned in `uncovered` so the evaluation can mark
+ * affected routes as "no crime data" rather than "no crime".
+ * Returns { month, crimes:[{ id, category, lng, lat, street }], uncovered:[[w,s,e,n]], tiles }.
  */
 export async function getCrimesNearRoutes(routes) {
   const month = await latestCrimeMonth();
-  if (config.demo) return { month, crimes: mockCrimes(routes) };
+  if (!month) throw new Error('Police.uk returned no available months');
+  if (config.demo) return { month, crimes: mockCrimes(routes), uncovered: [], tiles: 0 };
 
   const [w, s, e, n] = padBbox(bbox(routes.map((r) => r.coords)), 80);
   const dLat = TILE_DEG_LAT;
@@ -50,21 +53,32 @@ export async function getCrimesNearRoutes(routes) {
     for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const x = ix + dx, y = iy + dy;
       if (x < 0 || y < 0 || w + x * dLng > e || s + y * dLat > n) continue;
-      tiles.set(`${x}:${y}`, [x, y]);
+      const tw = w + x * dLng, ts = s + y * dLat;
+      tiles.set(`${x}:${y}`, [tw, ts, tw + dLng, ts + dLat]);
     }
   }
-  const tileList = [...tiles.values()].slice(0, MAX_TILES);
+  const all = [...tiles.values()];
+  const tileList = all.slice(0, MAX_TILES);
+  const uncovered = all.slice(MAX_TILES); // too many tiles: explicitly uncovered, never silently empty
 
-  const results = await mapLimit(tileList, 4, async ([x, y]) => {
-    const tw = w + x * dLng, ts = s + y * dLat, te = tw + dLng, tn = ts + dLat;
+  const fetchTile = async ([tw, ts, te, tn], depth = 0) => {
     const poly = [[tn, tw], [tn, te], [ts, te], [ts, tw]].map(([la, lo]) => `${la.toFixed(5)},${lo.toFixed(5)}`).join(':');
     try {
-      return await fetchJson(`${BASE}/crimes-street/all-crime?poly=${poly}&date=${month}`, { ttlMs: 24 * 3600e3 });
+      return await fetchJson(`${BASE}/crimes-street/all-crime?poly=${poly}&date=${month}`, { ttlMs: 24 * 3600e3, timeoutMs: 20000 });
     } catch (err) {
+      // 503 here usually means "more than 10,000 crimes": split into quarters once.
+      if (depth === 0 && err.status === 503) {
+        const mx = (tw + te) / 2, my = (ts + tn) / 2;
+        const parts = await Promise.all([[tw, ts, mx, my], [mx, ts, te, my], [tw, my, mx, tn], [mx, my, te, tn]].map((b) => fetchTile(b, 1)));
+        return parts.flat();
+      }
       console.warn('[police] tile failed:', err.message);
+      uncovered.push([tw, ts, te, tn]);
       return [];
     }
-  });
+  };
+  const results = await mapLimit(tileList, 3, (t) => fetchTile(t));
+  if (uncovered.length === all.length) throw new Error('Police.uk: every crime-data request failed');
 
   const seen = new Set();
   const crimes = [];
@@ -72,14 +86,11 @@ export async function getCrimesNearRoutes(routes) {
     for (const c of list) {
       if (seen.has(c.id)) continue;
       seen.add(c.id);
-      crimes.push({
-        id: c.id,
-        category: c.category,
-        lng: Number(c.location.longitude),
-        lat: Number(c.location.latitude),
-        street: c.location.street?.name ?? '',
-      });
+      const lng = Number(c.location?.longitude);
+      const lat = Number(c.location?.latitude);
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) continue;
+      crimes.push({ id: c.id, category: c.category, lng, lat, street: c.location.street?.name ?? '' });
     }
   }
-  return { month, crimes };
+  return { month, crimes, uncovered, tiles: all.length };
 }

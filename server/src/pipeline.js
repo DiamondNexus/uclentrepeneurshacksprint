@@ -8,6 +8,7 @@ import { getLineDisruptions, getTransitRoutes } from './providers/tfl.js';
 import { getCrimesNearRoutes } from './providers/police.js';
 import { getOsmNearRoutes } from './providers/osm.js';
 import { getWeather } from './providers/weather.js';
+import { isDarkAt } from './lib/sun.js';
 import { evaluateRoute } from './evaluate/metrics.js';
 import { DEFAULT_PRIORITIES, scoreRoutes } from './evaluate/score.js';
 import { describeAiError, explainWithClaude, extractPreferencesWithClaude } from './ai/claude.js';
@@ -110,34 +111,52 @@ export async function planJourney({ query, userLocation, preferences: given }) {
 
   // 4. Route generation -----------------------------------------------------------------
   const routes = await trace.run('Generate routes', () =>
-    prefs.mode === 'transit' ? getTransitRoutes(origin, destination) : getRoutes(origin, destination, prefs.mode),
+    prefs.mode === 'transit'
+      ? getTransitRoutes(origin, destination, { stepFree: prefs.constraints.stepFree })
+      : getRoutes(origin, destination, prefs.mode),
   );
 
   // 3. Data retrieval (in parallel; each source can fail independently) -----------------
   const needsStreetData = prefs.mode !== 'driving';
   const [crimeRes, osmRes, tflRes, weatherRes] = await trace.run('Gather evidence', () =>
     Promise.all([
-      needsStreetData ? settle('Police.uk crime data', getCrimesNearRoutes(routes), (v) => `${v.crimes.length} crimes in ${v.month}`) : null,
-      settle('OpenStreetMap streets & amenities', getOsmNearRoutes(routes), (v) => `${v.ways.length} street segments, ${v.pois.length} places`),
+      needsStreetData
+        ? settle('Police.uk crime data', getCrimesNearRoutes(routes), (v) =>
+            `${v.crimes.length} crimes in ${v.month}${v.uncovered.length ? `; ${v.uncovered.length} of ${v.tiles} areas could not be fetched` : ''}`)
+        : null,
+      settle('OpenStreetMap streets & amenities', getOsmNearRoutes(routes), (v) => {
+        const got = Object.values(v.byRoute).filter(Boolean);
+        return `${got.reduce((n, o) => n + o.ways.length, 0)} street segments, ${got.reduce((n, o) => n + o.pois.length, 0)} places for ${got.length}/${routes.length} routes (via ${v.endpoints.join(', ')})${v.errors.length ? `; failed: ${v.errors.join(' | ')}` : ''}`;
+      }),
       prefs.mode === 'transit' ? settle('TfL line status', getLineDisruptions(), (v) => `${v.length} line(s) disrupted`) : null,
       settle('Open-Meteo weather', getWeather(origin), (v) => `${v.description}, ${v.temperature}°C`),
     ]),
   );
+  if (crimeRes?.value?.uncovered.length) crimeRes.source.status = 'partial';
+  if (osmRes.value?.errors.length) osmRes.source.status = 'partial';
   const dataSources = [
     { name: 'Routing', status: 'ok', detail: `${routes.length} route(s) from ${routes[0].source}` },
     ...[crimeRes, osmRes, tflRes, weatherRes].filter(Boolean).map((r) => r.source),
   ];
-  const crimes = crimeRes?.value?.crimes ?? [];
-  const osm = osmRes.value ?? { ways: [], pois: [] };
-  const disruptions = tflRes?.value ?? [];
+  // null = unavailable. Never substitute an empty list: that would read as "no crime",
+  // "no unlit streets" or "no disruptions".
+  const crimes = crimeRes?.value?.crimes ?? null;
+  const crimeUncovered = crimeRes?.value?.uncovered ?? [];
+  const osmByRoute = osmRes.value?.byRoute ?? {};
+  const disruptions = tflRes ? tflRes.value : null;
   const weather = weatherRes.value;
 
-  const isDark = ['evening', 'night'].includes(prefs.timeOfDay) || (prefs.timeOfDay === 'now' && weather ? !weather.isDay : false);
+  // Darkness comes from the sun's position, so it doesn't depend on the weather API.
+  const isDark = ['evening', 'night'].includes(prefs.timeOfDay)
+    ? true
+    : ['morning', 'daytime'].includes(prefs.timeOfDay)
+      ? false
+      : isDarkAt(new Date(), origin.lat, origin.lng);
   const raining = weather ? weather.precipitation > 0.3 || /rain|shower|drizzle|thunder/.test(weather.description) : false;
 
   // 5. Deterministic evaluation ---------------------------------------------------------
   const scored = await trace.run('Evaluate routes', () => {
-    const withMetrics = routes.map((r) => ({ ...r, metrics: evaluateRoute(r, { crimes, ways: osm.ways, pois: osm.pois, disruptions }) }));
+    const withMetrics = routes.map((r) => ({ ...r, metrics: evaluateRoute(r, { crimes, crimeUncovered, osm: osmByRoute[r.id] ?? null, disruptions }) }));
     return scoreRoutes(withMetrics, prefs, { isDark, raining });
   });
 
@@ -146,9 +165,12 @@ export async function planJourney({ query, userLocation, preferences: given }) {
     londonTime: londonTime(),
     isDark,
     weather,
+    weatherUnavailable: weather ? null : weatherRes.source.detail,
     crimeMonth: crimeRes?.value?.month ?? null,
     disruptions,
     adjustments: scored.notes,
+    unscoredPriorities: scored.unscoredPriorities,
+    dataSources: dataSources.map((d) => `${d.name}: ${d.status}${d.status === 'ok' ? '' : ` (${d.detail})`}`),
   };
   const evidence = {
     preferences: { ...prefs, weights: scored.weights },
@@ -158,6 +180,7 @@ export async function planJourney({ query, userLocation, preferences: given }) {
       overall: r.overall,
       rank: r.rank,
       scores: r.scores,
+      noScore: r.missing,
       flags: r.flags.map((f) => f.text),
       metrics: compactMetrics(r.metrics),
       legs: r.legs?.map((l) => ({ mode: l.mode, line: l.line, summary: l.summary, minutes: Math.round(l.duration / 60) })),
@@ -175,12 +198,12 @@ export async function planJourney({ query, userLocation, preferences: given }) {
       }
     }
     ai.explanation = 'rules';
-    return explainFallback({ preferences: evidence.preferences, routes: scored.routes });
+    return explainFallback({ preferences: evidence.preferences, routes: scored.routes, context });
   });
 
   // Crimes worth drawing on the map: those near at least one route.
-  const nearIds = new Set(scored.routes.flatMap((r) => r.metrics.crime.ids));
-  const mapCrimes = crimes.filter((c) => nearIds.has(c.id)).slice(0, 600).map(({ id, category, lng, lat, street }) => ({ id, category, lng, lat, street }));
+  const nearIds = new Set(scored.routes.flatMap((r) => r.metrics.crime.ids ?? []));
+  const mapCrimes = (crimes ?? []).filter((c) => nearIds.has(c.id)).slice(0, 600).map(({ id, category, lng, lat, street }) => ({ id, category, lng, lat, street }));
 
   return {
     query,
@@ -199,14 +222,26 @@ export async function planJourney({ query, userLocation, preferences: given }) {
 }
 
 function compactMetrics(m) {
+  const pct = (f) => Math.round(f * 100);
   return {
     durationMinutes: Math.round(m.duration / 60),
     distanceKm: +(m.distance / 1000).toFixed(2),
-    crime: { personalSafetyIncidents: m.crime.personalSafety, personalSafetyPerKm: m.crime.personalSafetyPerKm, allIncidents: m.crime.total, topCategories: Object.fromEntries(Object.entries(m.crime.byCategory).slice(0, 4)), hotspotStreets: m.crime.hotspotStreets },
-    lighting: { lit: m.lighting.litFraction, unlit: m.lighting.unlitFraction, unknown: m.lighting.unknownFraction },
-    streets: { ...m.streets },
+    crime: m.crime.available
+      ? {
+          complete: m.crime.complete,
+          coveragePercent: pct(m.crime.coverage),
+          personalSafetyIncidents: m.crime.personalSafety,
+          personalSafetyPerKm: m.crime.personalSafetyPerKm,
+          allIncidents: m.crime.total,
+          topCategories: Object.fromEntries(Object.entries(m.crime.byCategory).slice(0, 4)),
+          hotspotStreets: m.crime.hotspotStreets,
+        }
+      : { available: false, reason: m.crime.reason },
+    lighting: m.lighting.available
+      ? { litPercent: pct(m.lighting.litFraction), unlitPercent: pct(m.lighting.unlitFraction), unknownPercent: pct(m.lighting.unknownFraction) }
+      : { available: false, reason: m.lighting.reason },
+    streets: m.streets.available ? { ...m.streets, coveragePercent: pct(m.streets.coverage) } : { available: false, reason: m.streets.reason },
     amenities: m.amenities,
     transit: m.transit && { ...m.transit, disruptedLines: m.transit.disruptedLines.map((d) => `${d.name}: ${d.severity}`) },
-    osmCoverage: m.dataCoverage.osmMatchedFraction,
   };
 }

@@ -14,7 +14,12 @@ export const config = {
   orsApiKey: process.env.ORS_API_KEY || '',
   tflAppKey: process.env.TFL_APP_KEY || '',
   osrmBase: process.env.OSRM_BASE_URL || 'https://routing.openstreetmap.de',
-  overpassUrl: process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter',
+  // Tried in order until one returns valid data. overpass-api.de is the main instance;
+  // the others are public mirrors (useful when the main one is overloaded or unreachable).
+  overpassUrls: (process.env.OVERPASS_URLS || 'https://overpass-api.de/api/interpreter,https://maps.mail.ru/osm/tools/overpass/api/interpreter,https://overpass.private.coffee/api/interpreter,https://overpass.kumi.systems/api/interpreter')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   nominatimUrl: process.env.NOMINATIM_URL || 'https://nominatim.openstreetmap.org',
 };
 

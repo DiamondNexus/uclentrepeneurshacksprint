@@ -140,7 +140,7 @@ export default function App() {
           <div className="absolute right-3 top-3 z-[1000] space-y-1.5 rounded-xl bg-white/95 p-3 text-xs shadow-md backdrop-blur">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={showCrimes} onChange={(e) => setShowCrimes(e.target.checked)} className="accent-rose-600" />
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> Recorded crimes ({result.context.crimeMonth})
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500" /> {result.context.crimeMonth ? `Recorded crimes (${result.context.crimeMonth})` : 'Crime data unavailable'}
             </label>
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={showUnlit} onChange={(e) => setShowUnlit(e.target.checked)} className="accent-slate-900" />
@@ -148,9 +148,10 @@ export default function App() {
             </label>
           </div>
         )}
-        {result?.context.weather && (
+        {result && (
           <div className="absolute bottom-3 left-3 z-[1000] rounded-xl bg-white/95 px-3 py-2 text-xs text-slate-600 shadow-md">
-            {result.context.isDark ? '🌙' : '☀️'} {result.context.weather.description}, {Math.round(result.context.weather.temperature)}°C
+            {result.context.isDark ? '🌙 Dark' : '☀️ Daylight'}
+            {result.context.weather ? ` · ${result.context.weather.description}, ${Math.round(result.context.weather.temperature)}°C` : ' · weather unavailable'}
             {result.context.disruptions?.length > 0 && <span className="ml-2 text-amber-700">· {result.context.disruptions.length} line(s) disrupted</span>}
           </div>
         )}

@@ -113,6 +113,25 @@ export class SegmentGrid {
       }
     }
   }
+  /** All items within maxDist metres of p (one entry per distinct data), nearest first. */
+  within(p, maxDist) {
+    const c = this.cell;
+    const r = Math.ceil(maxDist / c);
+    const cx = Math.floor(p[0] / c), cy = Math.floor(p[1] / c);
+    const best = new Map();
+    const max2 = maxDist * maxDist;
+    for (let x = cx - r; x <= cx + r; x++) {
+      for (let y = cy - r; y <= cy + r; y++) {
+        for (const it of this.cells.get(this.#key(x, y)) ?? []) {
+          const d2 = pointSegDist2(p, it.a, it.b);
+          if (d2 > max2) continue;
+          const prev = best.get(it.data);
+          if (!prev || d2 < prev.d2) best.set(it.data, { item: it, d2 });
+        }
+      }
+    }
+    return [...best.values()].sort((a, b) => a.d2 - b.d2).map(({ item, d2 }) => ({ item, dist: Math.sqrt(d2) }));
+  }
   /** Nearest item within maxDist metres of p, or null. */
   nearest(p, maxDist) {
     const c = this.cell;

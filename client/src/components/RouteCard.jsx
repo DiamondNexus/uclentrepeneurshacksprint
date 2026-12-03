@@ -17,13 +17,15 @@ function ScoreRing({ value, color }) {
 const FLAG_STYLE = {
   constraint: 'bg-rose-50 text-rose-700',
   disruption: 'bg-amber-50 text-amber-800',
+  data: 'bg-sky-50 text-sky-800',
   warning: 'bg-slate-100 text-slate-600',
 };
 
 export default function RouteCard({ route, explanation, recommended, selected, onSelect, mode }) {
   const m = route.metrics;
   const color = routeColor(route.id);
-  const topCrimes = Object.entries(m.crime.byCategory).slice(0, 3);
+  const topCrimes = m.crime.available ? Object.entries(m.crime.byCategory).slice(0, 3) : [];
+  const na = <span className="font-normal italic text-slate-400">no data</span>;
 
   return (
     <article
@@ -70,10 +72,16 @@ export default function RouteCard({ route, explanation, recommended, selected, o
             {Object.entries(route.scores).map(([k, v]) => (
               <div key={k} className="grid grid-cols-[110px_1fr_28px] items-center gap-2 text-xs">
                 <span className="text-slate-500">{DIMENSION_LABEL[k]}</span>
-                <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
-                  <div className={`h-full rounded-full ${scoreTone(v)}`} style={{ width: `${v}%` }} />
-                </div>
-                <span className="text-right tabular-nums text-slate-400">{v}</span>
+                {v === null ? (
+                  <span className="text-[11px] italic text-slate-400" title={route.missing?.[k]}>
+                    no data
+                  </span>
+                ) : (
+                  <div className="h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div className={`h-full rounded-full ${scoreTone(v)}`} style={{ width: `${v}%` }} />
+                  </div>
+                )}
+                <span className="text-right tabular-nums text-slate-400">{v ?? '–'}</span>
               </div>
             ))}
           </div>
@@ -105,38 +113,60 @@ export default function RouteCard({ route, explanation, recommended, selected, o
                 <div>
                   <dt className="text-slate-400">Personal-safety incidents ≤50 m</dt>
                   <dd className="font-semibold text-slate-800">
-                    {m.crime.personalSafety} <span className="font-normal text-slate-500">({m.crime.personalSafetyPerKm}/km)</span>
+                    {m.crime.available ? (
+                      <>
+                        {!m.crime.complete && 'at least '}
+                        {m.crime.personalSafety} <span className="font-normal text-slate-500">({m.crime.personalSafetyPerKm}/km)</span>
+                      </>
+                    ) : (
+                      na
+                    )}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-slate-400">Street lighting</dt>
                   <dd className="font-semibold text-slate-800">
-                    {pct(m.lighting.litFraction)} lit <span className="font-normal text-slate-500">· {pct(m.lighting.unlitFraction)} unlit</span>
+                    {m.lighting.available ? (
+                      <>
+                        {pct(m.lighting.litFraction)} lit{' '}
+                        <span className="font-normal text-slate-500">
+                          · {pct(m.lighting.unlitFraction)} unlit · {pct(m.lighting.unknownFraction)} unknown
+                        </span>
+                      </>
+                    ) : (
+                      na
+                    )}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-slate-400">Shops & venues nearby</dt>
                   <dd className="font-semibold text-slate-800">
-                    {m.amenities.count} <span className="font-normal text-slate-500">({m.amenities.lateNight} open late)</span>
+                    {m.amenities.available ? (
+                      <>
+                        {m.amenities.count} <span className="font-normal text-slate-500">({m.amenities.lateNight} likely open late)</span>
+                      </>
+                    ) : (
+                      na
+                    )}
                   </dd>
                 </div>
                 <div>
                   <dt className="text-slate-400">Footpaths / alleys</dt>
-                  <dd className="font-semibold text-slate-800">{pct(m.streets.isolatedPathFraction)}</dd>
+                  <dd className="font-semibold text-slate-800">{m.streets.available ? pct(m.streets.isolatedPathFraction) : na}</dd>
                 </div>
               </>
             )}
             {mode === 'cycling' && (
               <div>
                 <dt className="text-slate-400">On cycle lanes / tracks</dt>
-                <dd className="font-semibold text-slate-800">{pct(m.streets.cycleInfraFraction)}</dd>
+                <dd className="font-semibold text-slate-800">{m.streets.available ? pct(m.streets.cycleInfraFraction) : na}</dd>
               </div>
             )}
             <div>
               <dt className="text-slate-400">On main roads</dt>
-              <dd className="font-semibold text-slate-800">{pct(m.streets.mainRoadFraction)}</dd>
+              <dd className="font-semibold text-slate-800">{m.streets.available ? pct(m.streets.mainRoadFraction) : na}</dd>
             </div>
-            {m.streets.steps > 0 && (
+            {m.streets.available && m.streets.steps > 0 && (
               <div>
                 <dt className="text-slate-400">Steps</dt>
                 <dd className="font-semibold text-slate-800">{m.streets.steps}</dd>
