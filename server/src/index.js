@@ -5,8 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { planJourney } from './pipeline.js';
 import { GAZETTEER } from './providers/gazetteer.js';
+import { corsMiddleware } from './lib/cors.js';
 
 const app = express();
+const { middleware: cors, settings: corsInfo } = corsMiddleware();
+// Before every route, so OPTIONS preflights are answered for all /api endpoints.
+app.use('/api', cors);
 app.use(express.json({ limit: '100kb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -41,4 +45,5 @@ if (fs.existsSync(dist)) {
 
 app.listen(config.port, () => {
   console.log(`Wayfinder API on http://localhost:${config.port}  (demo: ${config.demo}, AI: ${config.aiEnabled ? config.anthropicModel : 'off — rule-based fallback'})`);
+  console.log(`CORS: ${corsInfo.allowAll ? 'any origin (development only)' : [...corsInfo.exact, ...(corsInfo.patterns ? [`${corsInfo.patterns} wildcard pattern(s)`] : []), ...(corsInfo.allowLocalhost ? ['localhost'] : [])].join(', ') || 'same-origin only'}`);
 });

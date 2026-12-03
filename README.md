@@ -81,6 +81,8 @@ npm run dev            # backend on http://localhost:8787, frontend on http://lo
 Open http://localhost:5173. Demo fallback (no network or keys needed): `npm run dev:demo`.
 Backend only: `npm start` (live) or `WAYFINDER_DEMO=1 npm start` (demo). The API contract is in [API.md](API.md).
 
+Frontend hosted elsewhere (e.g. Lovable): build it with `VITE_API_BASE_URL=https://<backend>` and start the backend with `NODE_ENV=production CORS_ORIGINS=https://<frontend-origin>`.
+
 Other scripts:
 
 | Command | What it does |

@@ -3,7 +3,18 @@
 Base URL: `http://localhost:8787` (set with `PORT`). All bodies are JSON.
 In development the Vite frontend (`:5173`) proxies `/api/*` to the backend, so the frontend calls relative paths (`/api/plan`). In production, `npm start` serves the built frontend and the API from the same origin (`:8787`).
 
-CORS is **not** enabled. A frontend hosted on another origin (e.g. Lovable) must either proxy `/api` to the backend or the backend needs `cors` added.
+### CORS
+
+Cross-origin access to `/api/*` is controlled by environment variables on the backend:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CORS_ORIGINS` | *(empty)* | Comma-separated allowed origins: exact (`https://wayfinder.lovable.app`) or a leading subdomain wildcard (`https://*.lovable.app`). `*` is ignored when `NODE_ENV=production` |
+| `CORS_ALLOW_LOCALHOST` | on, off when `NODE_ENV=production` | Allow `http(s)://localhost:*` and `127.0.0.1:*` |
+
+Allowed: methods `GET, POST, OPTIONS`; request headers `Content-Type, Accept`; no credentials/cookies. Preflights (`OPTIONS`) answer `204` and are cached for 10 minutes (`Access-Control-Max-Age: 600`). Requests from other origins get no CORS headers, so browsers block them.
+
+A separately hosted frontend points at the backend with `VITE_API_BASE_URL` (see `client/.env.example`).
 
 ---
 
